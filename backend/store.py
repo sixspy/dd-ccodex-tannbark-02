@@ -220,6 +220,57 @@ CREATE TABLE IF NOT EXISTS meta_flags (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+-- ===== tannbark-02：榨水（齐套回执）→ 真空干燥（甲路径正式区）=====
+CREATE TABLE IF NOT EXISTS press_runs (
+  id INTEGER PRIMARY KEY,
+  press_code TEXT NOT NULL UNIQUE,
+  lot_id INTEGER NOT NULL REFERENCES hide_lots(id),
+  batch_id INTEGER REFERENCES tan_batches(id),
+  shift TEXT NOT NULL DEFAULT '乙班',
+  press_cycles INTEGER NOT NULL DEFAULT 1,
+  moisture_pct REAL NOT NULL DEFAULT 0,
+  target_moisture_max REAL NOT NULL DEFAULT 55.0,
+  status TEXT NOT NULL DEFAULT '待榨',
+  gate_command TEXT NOT NULL DEFAULT 'PRESS-GATE-齐套',
+  operator TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  receipt_code TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS press_receipts (
+  id INTEGER PRIMARY KEY,
+  receipt_code TEXT NOT NULL UNIQUE,
+  press_id INTEGER NOT NULL REFERENCES press_runs(id),
+  lot_id INTEGER NOT NULL REFERENCES hide_lots(id),
+  batch_id INTEGER REFERENCES tan_batches(id),
+  moisture_pct REAL NOT NULL,
+  cycles INTEGER NOT NULL DEFAULT 1,
+  gate_command TEXT NOT NULL DEFAULT 'PRESS-GATE-齐套',
+  landed_by TEXT NOT NULL DEFAULT '',
+  landed_at TEXT NOT NULL,
+  memo TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS vacuum_dry_records (
+  id INTEGER PRIMARY KEY,
+  dry_code TEXT NOT NULL UNIQUE,
+  lot_id INTEGER NOT NULL REFERENCES hide_lots(id),
+  batch_id INTEGER REFERENCES tan_batches(id),
+  press_receipt_id INTEGER NOT NULL UNIQUE REFERENCES press_receipts(id),
+  receipt_code TEXT NOT NULL DEFAULT '',
+  dryer_code TEXT NOT NULL DEFAULT 'VD-01',
+  temp_c REAL NOT NULL DEFAULT 60.0,
+  vacuum_kpa REAL NOT NULL DEFAULT -80.0,
+  duration_min INTEGER NOT NULL DEFAULT 120,
+  write_path TEXT NOT NULL DEFAULT '甲-事务齐套闸',
+  gate_command TEXT NOT NULL DEFAULT 'PRESS-GATE-齐套',
+  operator TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '正式写入',
+  written_at TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT ''
+);
 """
 
 
@@ -288,6 +339,9 @@ def stats(conn: sqlite3.Connection) -> dict[str, Any]:
     sealed = conn.execute("SELECT COUNT(*) FROM liquor_recipes WHERE sealed=1").fetchone()[0]
     formal = conn.execute("SELECT COUNT(*) FROM tan_batches WHERE formal_close=1").fetchone()[0]
     pass_g = conn.execute("SELECT COUNT(*) FROM gauge_sessions WHERE pass_flag=1").fetchone()[0]
+    press_runs = int(cnt("press_runs"))
+    press_receipts = int(cnt("press_receipts"))
+    formal_dry = int(cnt("vacuum_dry_records"))
     return {
         "hide_lots": cnt("hide_lots"),
         "pools": cnt("pool_entries"),
@@ -300,4 +354,8 @@ def stats(conn: sqlite3.Connection) -> dict[str, Any]:
         "passed_gauge": int(pass_g),
         "bins": cnt("leather_bins"),
         "cut_orders": cnt("cut_ship_orders"),
+        # tannbark-02 榨水→真空干燥链
+        "press_runs": press_runs,
+        "press_receipts": press_receipts,
+        "formal_dry_records": formal_dry,
     }

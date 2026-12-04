@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend import policy
+
 TAN_PROCESS_STEPS = [
     {"step": 1, "name": "生皮分选", "desc": "按原皮瑕疵与规格分档，登记头数与毛面积。"},
     {"step": 2, "name": "清水浸水", "desc": "控制水温与时间，使原皮充分回水。"},
@@ -10,10 +12,12 @@ TAN_PROCESS_STEPS = [
     {"step": 4, "name": "浸酸", "desc": "降低 pH，为鞣剂渗透创造条件，须连续测值。"},
     {"step": 5, "name": "鞣液配制", "desc": "按配方称量鞣剂、盐、加脂剂，双人复核。"},
     {"step": 6, "name": "配方封存", "desc": "封存后生成校验摘要，正式批次仅引用已封存配方。"},
-    {"step": 7, "name": "鞣制循环", "desc": "控制浴比、温度与翻动，记录进出场次。"},
-    {"step": 8, "name": "厚度检选", "desc": "按样片测厚，不合格不得进入裁样发运扣面积。"},
-    {"step": 9, "name": "成革入库", "desc": "按库位容量平方米计量上架。"},
-    {"step": 10, "name": "裁样发运", "desc": "裁切样片发运，同步扣减原皮面积台账。"},
+    {"step": 7, "name": "鞣制循环", "desc": "控制浴比、温度与翻动，记录进出场次；铬鞣出场即蓝湿皮。"},
+    {"step": 8, "name": "榨水齐套", "desc": "蓝湿皮榨水压水，含水率达标并落榨水回执（tannbark-02 齐套闸）。"},
+    {"step": 9, "name": "真空干燥", "desc": "凭齐套榨水回执开正式干燥写口；未过榨水禁进正式区。"},
+    {"step": 10, "name": "厚度检选", "desc": "按样片测厚，不合格不得进入裁样发运扣面积。"},
+    {"step": 11, "name": "成革入库", "desc": "按库位容量平方米计量上架。"},
+    {"step": 12, "name": "裁样发运", "desc": "裁切样片发运，同步扣减原皮面积台账。"},
 ]
 
 SPECIES_GRADE_TABLE: list[dict[str, Any]] = [
@@ -110,7 +114,130 @@ def handbook() -> dict[str, Any]:
         "vat_temps": VAT_TEMP_PROFILE,
         "thickness_uses": THICKNESS_BY_USE,
         "customers": CUSTOMER_SEGMENTS,
+        "handover_tannbark02": TANNBARK02_HANDOVER,
     }
+
+
+# ===========================================================================
+# tannbark-02 交班交接簿：事故另抄 + 争用键 + 取舍段 + 甲乙对照栏（分栏）
+# ===========================================================================
+TANNBARK02_HANDOVER: dict[str, Any] = {
+    "id": policy.TB_F02_ID,
+    "title": "交班口述笔录 · 卸任工段长复述：乙班蓝湿皮未过榨水却写入真空干燥正式口",
+    "source": "交班口述笔录（编号 tannbark-02）",
+    "shift": "乙班",
+    "incident_phrase": policy.TB_F02_INCIDENT_PHRASE,
+    "main_chain": policy.TB_F02_MAIN_CHAIN,
+    "lock_key": policy.TB_F02_LOCK_KIND,
+    "chosen_path": policy.TB_F02_WRITE_PATH,
+    "chosen_path_name": "甲 · 榨水齐套闸与正式干燥写入放进同一数据库事务",
+    "rejected_path": "乙 · 影子干燥匣承载请求（仅存对照口令，本班禁止两路并用）",
+    "correctness": policy.TB_F02_CORRECTNESS,
+    "tradeoff": {
+        "decision": "择甲",
+        "why": (
+            "甲把齐套闸与正式区增行锁在同一事务，落库边界可直接断言"
+            "（未齐套则 rollback，vacuum_dry_records 零增行），最贴合"
+            "「落库边界必须可断言」的收束要求；乙的影子匣会引入第二写区，"
+            "与「写路径只能定一路」冲突，故乙只在对照栏保留口令。"
+        ),
+        "forbidden": "禁止甲乙两路并用；禁止用单个开关单点救齐三个红测；"
+        "写口假绿与对账假绿不得同构。",
+    },
+    "commands": [
+        {
+            "slot": "榨水齐套闸",
+            "command": policy.PRESS_GATE_COMMAND,
+            "column": "甲栏（采用）",
+            "say": "回执落地且含水率达标，齐套闸才放行干燥写口。",
+        },
+        {
+            "slot": "正式干燥",
+            "command": policy.FORMAL_DRY_COMMAND,
+            "column": "甲栏（采用）",
+            "say": "同一事务内校验齐套闸并写入正式干燥区，失败整体回滚。",
+        },
+        {
+            "slot": "影子干燥匣",
+            "command": policy.SHADOW_DRY_BOX_COMMAND,
+            "column": "乙栏（未采用·对照）",
+            "say": "乙路径口令：请求先入影子匣，正式栏升正前冻结，齐套后原子迁入。",
+        },
+        {
+            "slot": "榨水干燥锁",
+            "command": policy.PRESS_DRY_LOCK_COMMAND,
+            "column": "争用段",
+            "say": "互斥名逐字「榨水干燥锁」，按蓝湿皮 lot_id 双请求互斥，双成即红。",
+        },
+    ],
+    # 对照栏：甲 / 乙 / 争用段 必须分栏承载，逐行对照、不得混口径
+    "comparison": [
+        {
+            "item": "红测症状分栏（甲测/乙测各管一面，不得互借口径）",
+            "jia": (
+                "甲测 tests/tb_f02_press_dry.py 锁定落库边界：事故现象「未榨水仍增正式干燥行」"
+                "必须被掐死——未榨水调正式写口即 400/RuleError，甲事务回滚，"
+                "vacuum_dry_records 正式区 COUNT 前后均为 0。"
+            ),
+            "yi": (
+                "乙测 tests/tb_f02_mirage_dry.py 锁定页面假象：事故现象「干燥页把未榨水刷成可写假绿」"
+                "必须被掐死——/api/dry/board 对未榨水行返回 writable=false、green=false、tag_class=bad，"
+                "前端绿标 :class 绑定 row.tag_class、写按钮 :disabled 绑定 selected.writable。"
+            ),
+            "race": (
+                "争用测 tests/tb_f02_race_press.py 锁定争用段：「榨水干燥锁双成须红」——"
+                "两独立连接并发 acquire 同一 (榨水干燥锁, lot_id) 恰一成一败；"
+                "根目录 race_tb_f02_press.py 端到端实跑输出 RESULT=GREEN。"
+            ),
+        },
+        {
+            "item": "写路径定稿",
+            "jia": "甲：榨水齐套闸与正式干燥写入同一数据库事务，一次 commit；本班唯一写路径。",
+            "yi": "乙：影子干燥匣承载请求，正式干燥栏升正前冻结不动，齐套后原子迁入正式区。",
+            "race": "争用段另起：互斥名「榨水干燥锁」，ref=蓝湿皮 lot_id。",
+        },
+        {
+            "item": "未榨水时行为",
+            "jia": "齐套闸不过 → 事务失败回滚，写口拒写（HTTP 400 RuleError），正式干燥区零增行。",
+            "yi": "请求只进影子干燥匣、正式栏不增行，待榨水齐套后原子迁入。",
+            "race": "榨水回执落账与正式干燥写口争抢同一把锁，并发双成必须失败。",
+        },
+        {
+            "item": "假绿防护",
+            "jia": "干燥页 writable/可写绿标只由已落地榨水回执派生；不可写时按钮禁用，服务端再硬拒。",
+            "yi": "影子匣/待升正状态不得把未榨水请求刷成「可写」假绿。",
+            "race": "并发双请求恰一成一败，mutex_locks 仅留胜者一行。",
+        },
+        {
+            "item": "对账口径",
+            "jia": "工序总览对账把每条正式行与齐套回执逐行反连，脏正式行即红灯；与页面绿标不同构。",
+            "yi": "影子匣与正式区分账计数，迁入动作原子且可核对。",
+            "race": "锁持有可经 GET /api/press/locks 与 /api/mutex/locks 核查。",
+        },
+    ],
+    "acceptance_order": ["榨水页起手", "再核干燥页", "鞣槽页", "总览页", "外设页"],
+    "red_tests": [
+        {
+            "file": "tests/tb_f02_press_dry.py",
+            "label": "失败测甲",
+            "assertion": "未榨水仍增正式干燥行（修复后断言正式区零增行、写口 400）",
+            "surface": "数据库落库边界（甲事务）",
+        },
+        {
+            "file": "tests/tb_f02_mirage_dry.py",
+            "label": "失败测乙",
+            "assertion": "干燥页把未榨水刷成可写假绿（修复后 writable=false 红标）",
+            "surface": "干燥页读模型/写口绿标",
+        },
+        {
+            "file": "tests/tb_f02_race_press.py",
+            "label": "争用失败测",
+            "assertion": "榨水干燥锁双成须红（并发双 acquire 恰一成一败）",
+            "surface": "锁争用服务 + race_tb_f02_press.py",
+        },
+    ],
+    "red_run_evidence": "首轮 pytest 三文件：15 failed, 1 passed, 1 skipped, 8 errors（退出码 1），见红后才改实现。",
+}
 
 
 LONG_GLOSSARY: list[dict[str, str]] = [
@@ -124,6 +251,12 @@ LONG_GLOSSARY: list[dict[str, str]] = [
     {"term": "粒面", "defn": "天然表皮纹理层，高档革须保持完整。"},
     {"term": "加脂", "defn": "向皮纤维填充油脂以改善柔软度。"},
     {"term": "空桩", "defn": "预留接口但尚未对接外设驱动的模块。"},
+    {"term": "榨水", "defn": "铬鞣后的蓝湿皮经榨水机压除多余水分；含水率达标并落榨水回执才算齐套。"},
+    {"term": "榨水回执", "defn": "榨水完成后落地的回执单（RCP 号），是真空干燥正式写入的硬依据；回执未落视同未过榨水。"},
+    {"term": "榨水齐套闸", "defn": "以已落地榨水回执、场次齐套、含水率达标为唯一放行条件；未齐套禁止开真空干燥正式写口（口令 PRESS-GATE-齐套）。"},
+    {"term": "真空干燥", "defn": "对榨水后蓝湿皮在真空干燥机中低温干燥；正式记录写入 vacuum_dry_records 正式区（口令 VAC-DRY-正式写口）。"},
+    {"term": "榨水干燥锁", "defn": "tannbark-02 争用段互斥键，kind 逐字为「榨水干燥锁」，按蓝湿皮 lot_id 串行化回执落账与正式干燥写入，双成即红。"},
+    {"term": "影子干燥匣", "defn": "乙路径候选承载区（口令 SHADOW-DRY-BOX）：未齐套请求先入匣、正式栏冻结，齐套后原子迁入；本班择甲，仅作对照不启用。"},
 ]
 for i in range(1, 41):
     LONG_GLOSSARY.append(

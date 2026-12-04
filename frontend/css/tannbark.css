@@ -279,3 +279,71 @@ input, select, textarea {
   .step-rail nav button { width: auto; flex: 1 1 40%; }
   .glossary-list { column-count: 1; }
 }
+
+/* ===== tannbark-02 榨水→真空干燥 交接簿/对照栏 ===== */
+.tb-f02-banner {
+  border-color: var(--accent);
+  background: linear-gradient(180deg, rgba(196, 165, 116, 0.10) 0%, var(--bg-panel) 60%);
+}
+.tb-f02-chain {
+  color: var(--accent);
+  font-weight: bold;
+  letter-spacing: 0.04em;
+  margin: 4px 0 8px;
+  font-size: 0.95rem;
+}
+.handover-incident {
+  border-left: 4px solid var(--danger);
+  background: rgba(184, 92, 74, 0.12);
+  padding: 10px 14px;
+  margin: 8px 0 12px;
+  font-size: 0.95rem;
+  line-height: 1.7;
+}
+.handover-label { color: var(--olive-bright); margin-right: 6px; }
+.handover-incident strong { color: #e08a78; font-size: 1.05rem; }
+.handover-title { color: var(--parchment); font-size: 0.85rem; }
+.handover-meta th {
+  width: 130px;
+  color: var(--olive-bright);
+  font-weight: normal;
+  vertical-align: top;
+}
+.handover-meta .correctness {
+  color: #f0e2c8;
+  line-height: 1.8;
+  background: rgba(42, 34, 24, 0.55);
+}
+.compare-title {
+  color: var(--accent);
+  font-size: 0.98rem;
+  margin: 18px 0 8px;
+  font-weight: normal;
+  border-bottom: 1px dotted var(--olive);
+  padding-bottom: 6px;
+}
+.compare-table th.col-jia, .compare-table td.col-jia-cell {
+  border-left: 3px solid var(--ok);
+  background: rgba(90, 143, 106, 0.10);
+}
+.compare-table th.col-yi, .compare-table td.col-yi-cell {
+  border-left: 3px solid var(--accent);
+  background: rgba(196, 165, 116, 0.08);
+}
+.compare-table th.col-race, .compare-table td.col-race-cell {
+  border-left: 3px solid var(--danger);
+  background: rgba(184, 92, 74, 0.08);
+}
+.cmd-chip {
+  display: inline-block;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.78rem;
+  color: var(--accent);
+  background: rgba(42, 34, 24, 0.7);
+  border: 1px solid var(--olive);
+  border-radius: 2px;
+  padding: 1px 7px;
+  margin-left: 6px;
+  white-space: nowrap;
+}
+code.cmd-chip { text-decoration: none; }

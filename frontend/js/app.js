@@ -7,6 +7,8 @@ createApp({
     ViewPickle,
     ViewSeal,
     ViewBatches,
+    ViewPress,
+    ViewDry,
     ViewGauge,
     ViewBins,
     ViewShip,
@@ -24,12 +26,14 @@ createApp({
       { id: "hides", name: "生皮入池", step: 1 },
       { id: "pickle", name: "浸酸测值", step: 2 },
       { id: "seal", name: "鞣液封存", step: 3 },
-      { id: "batches", name: "鞣制结批", step: 4 },
-      { id: "gauge", name: "厚度检选", step: 5 },
-      { id: "bins", name: "成革库位", step: 6 },
-      { id: "ship", name: "裁样发运", step: 7 },
-      { id: "stubs", name: "外设空桩", step: 8 },
-      { id: "handbook", name: "工艺手册", step: 9 },
+      { id: "batches", name: "鞣槽·鞣制结批", step: 4 },
+      { id: "press", name: "榨水", step: 5 },
+      { id: "dry", name: "真空干燥", step: 6 },
+      { id: "gauge", name: "厚度检选", step: 7 },
+      { id: "bins", name: "成革库位", step: 8 },
+      { id: "ship", name: "裁样发运", step: 9 },
+      { id: "stubs", name: "外设·空桩", step: 10 },
+      { id: "handbook", name: "工艺手册·交接簿", step: 11 },
     ];
 
     const canWrite = computed(() => user.value && user.value.role !== "只读");
@@ -95,7 +99,8 @@ createApp({
           </button>
         </nav>
         <div class="step-hint">
-          主骨：入池 → 浸酸 → 封存 → 结批 → 检厚 → 库位 → 发运扣面积
+          主骨：入池 → 浸酸 → 封存 → 鞣槽结批（铬鞣蓝湿皮）→ 榨水齐套 → 真空干燥 → 检厚 → 库位 → 发运扣面积<br/>
+          tannbark-02：蓝湿皮未过榨水禁进真空干燥写口 · 榨水干燥锁
         </div>
       </aside>
       <div class="main-pane">
@@ -111,6 +116,8 @@ createApp({
           <ViewPickle v-else-if="page==='pickle'" :can-write="canWrite" @msg="onMsg"/>
           <ViewSeal v-else-if="page==='seal'" :can-write="canWrite" @msg="onMsg"/>
           <ViewBatches v-else-if="page==='batches'" :can-write="canWrite" @msg="onMsg"/>
+          <ViewPress v-else-if="page==='press'" :can-write="canWrite" @msg="onMsg"/>
+          <ViewDry v-else-if="page==='dry'" :can-write="canWrite" @msg="onMsg"/>
           <ViewGauge v-else-if="page==='gauge'" :can-write="canWrite" @msg="onMsg"/>
           <ViewBins v-else-if="page==='bins'" :can-write="canWrite" @msg="onMsg"/>
           <ViewShip v-else-if="page==='ship'" :can-write="canWrite" @msg="onMsg"/>

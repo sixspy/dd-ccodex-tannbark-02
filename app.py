@@ -15,6 +15,7 @@ from backend import (
     bin_flow,
     cut_ship_flow,
     domain_ref,
+    dry_flow,
     gauge_flow,
     hide_flow,
     identity,
@@ -23,8 +24,12 @@ from backend import (
     ph_stub,
     pickle_flow,
     policy,
+    press_dry_lock,
+    press_flow,
+    process_overview_flow,
     store,
     tan_batch_flow,
+    tb_f02_fixture,
 )
 from backend.store import bootstrap
 
@@ -145,6 +150,39 @@ class CutOrderBody(BaseModel):
     ship_to: str = ""
 
 
+class PressRunBody(BaseModel):
+    press_code: str
+    lot_id: int
+    batch_id: int | None = None
+    shift: str = "乙班"
+    press_cycles: int = 1
+    target_moisture_max: float = policy.PRESS_MOISTURE_MAX_PCT
+    note: str = ""
+
+
+class PressReceiptBody(BaseModel):
+    receipt_code: str
+    moisture_pct: float
+    press_cycles: int | None = None
+    memo: str = ""
+
+
+class DryFormalBody(BaseModel):
+    dry_code: str
+    lot_id: int
+    batch_id: int | None = None
+    dryer_code: str = "VD-01"
+    temp_c: float = 60.0
+    vacuum_kpa: float = -80.0
+    duration_min: int = 120
+    note: str = ""
+
+
+class PressLockBody(BaseModel):
+    ref_id: int
+    holder: str = ""
+
+
 @app.get("/api/health")
 def health():
     s = store.stats(conn())
@@ -163,6 +201,7 @@ def meta():
         "invariants": [
             "未封存鞣液配方禁止开正式鞣制结批",
             "未合格厚度检禁止裁样发运扣面积",
+            "蓝湿皮未过榨水禁进真空干燥写口（tannbark-02 · 甲路径事务齐套闸 · 榨水干燥锁）",
         ],
         "stats": store.stats(conn()),
     }
@@ -487,6 +526,175 @@ def api_temp_stub(authorization: str | None = Header(None), x_token: str | None 
 def api_locks(authorization: str | None = Header(None), x_token: str | None = Header(None)):
     _user(authorization, x_token)
     return {"ok": True, "items": mutex.list_locks(conn())}
+
+
+# ===========================================================================
+# tannbark-02 · 榨水服务 / 真空干燥服务（甲路径）/ 榨水干燥锁 / 工序总览
+# ===========================================================================
+@app.get("/api/press/runs")
+def api_press_runs(
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+    lot_id: int | None = None,
+):
+    _user(authorization, x_token)
+    return {"ok": True, "items": press_flow.list_press_runs(conn(), lot_id)}
+
+
+@app.post("/api/press/runs")
+def api_press_run_create(
+    body: PressRunBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    item = press_flow.create_press_run(conn(), user, **body.model_dump())
+    return {"ok": True, "item": item}
+
+
+@app.get("/api/press/receipts")
+def api_press_receipts(
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+    lot_id: int | None = None,
+):
+    _user(authorization, x_token)
+    return {"ok": True, "items": press_flow.list_receipts(conn(), lot_id)}
+
+
+@app.post("/api/press/runs/{press_id}/receipt")
+def api_press_receipt_land(
+    press_id: int,
+    body: PressReceiptBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    data = press_flow.land_press_receipt(
+        conn(),
+        user,
+        press_id=press_id,
+        receipt_code=body.receipt_code,
+        moisture_pct=body.moisture_pct,
+        press_cycles=body.press_cycles,
+        memo=body.memo,
+    )
+    return {"ok": True, **data}
+
+
+@app.get("/api/press/gate/{lot_id}")
+def api_press_gate(lot_id: int, authorization: str | None = Header(None), x_token: str | None = Header(None)):
+    _user(authorization, x_token)
+    return {"ok": True, "gate": press_flow.completeness_gate(conn(), lot_id)}
+
+
+@app.get("/api/dry/board")
+def api_dry_board(authorization: str | None = Header(None), x_token: str | None = Header(None)):
+    _user(authorization, x_token)
+    return {"ok": True, "items": dry_flow.dry_board(conn())}
+
+
+@app.get("/api/press/dry-board")
+def api_press_dry_board_alias(
+    authorization: str | None = Header(None), x_token: str | None = Header(None)
+):
+    return api_dry_board(authorization, x_token)
+
+
+@app.get("/api/dry/records")
+def api_dry_records(
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+    lot_id: int | None = None,
+):
+    _user(authorization, x_token)
+    return {"ok": True, "items": dry_flow.list_dry_records(conn(), lot_id)}
+
+
+def _dry_formal(body: DryFormalBody, user: dict) -> dict:
+    item = dry_flow.write_formal_dry(conn(), user, **body.model_dump())
+    return {"ok": True, "item": item}
+
+
+@app.post("/api/dry/formal")
+def api_dry_formal(
+    body: DryFormalBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    return _dry_formal(body, user)
+
+
+@app.post("/api/dry/vacuum")
+def api_dry_vacuum_alias(
+    body: DryFormalBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    # 真空干燥写口别名，与 /api/dry/formal 同一甲路径事务口径
+    user = _user(authorization, x_token, write=True)
+    return _dry_formal(body, user)
+
+
+@app.get("/api/press/overview")
+def api_press_overview(authorization: str | None = Header(None), x_token: str | None = Header(None)):
+    _user(authorization, x_token)
+    return {"ok": True, "data": process_overview_flow.press_dry_overview(conn())}
+
+
+@app.get("/api/process/overview")
+def api_process_overview_alias(
+    authorization: str | None = Header(None), x_token: str | None = Header(None)
+):
+    return api_press_overview(authorization, x_token)
+
+
+@app.get("/api/press/locks")
+def api_press_locks(authorization: str | None = Header(None), x_token: str | None = Header(None)):
+    _user(authorization, x_token)
+    return {"ok": True, "items": press_dry_lock.list_locks(conn())}
+
+
+@app.post("/api/press/locks/acquire")
+def api_press_lock_acquire(
+    body: PressLockBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    holder = body.holder.strip() or user["username"]
+    # 争用端点使用独立短连接，使并发双请求在 SQLite 层真实互斥（而非共享连接串行）
+    lock_conn = store.connect(store.db_path())
+    try:
+        lock = press_dry_lock.acquire(lock_conn, body.ref_id, holder, commit=True)
+        return {"ok": True, "lock": lock}
+    finally:
+        lock_conn.close()
+
+
+@app.post("/api/press/locks/release")
+def api_press_lock_release(
+    body: PressLockBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    holder = body.holder.strip() or user["username"]
+    lock_conn = store.connect(store.db_path())
+    try:
+        press_dry_lock.release(lock_conn, body.ref_id, holder, commit=True)
+        return {"ok": True}
+    finally:
+        lock_conn.close()
+
+
+@app.post("/api/press/fixture/tannbark-02")
+def api_press_fixture_tannbark02(
+    authorization: str | None = Header(None), x_token: str | None = Header(None)
+):
+    _user(authorization, x_token, write=True)
+    return {"ok": True, "fixture": tb_f02_fixture.ensure_incident(conn())}
 
 
 @app.get("/api/handbook")

@@ -68,6 +68,28 @@ const BarkApi = (() => {
     cutCreate: (body) => req("/api/cut/orders", { method: "POST", body: JSON.stringify(body) }),
     cutShip: (id) => req(`/api/cut/orders/${id}/ship`, { method: "POST" }),
     ledger: (lotId) => req(`/api/hides/lots/${lotId}/ledger`),
+    // ===== tannbark-02 榨水 → 真空干燥（甲路径）=====
+    pressRuns: (lotId) =>
+      req("/api/press/runs" + (lotId ? `?lot_id=${encodeURIComponent(lotId)}` : "")),
+    pressCreate: (body) => req("/api/press/runs", { method: "POST", body: JSON.stringify(body) }),
+    pressReceipts: (lotId) =>
+      req("/api/press/receipts" + (lotId ? `?lot_id=${encodeURIComponent(lotId)}` : "")),
+    pressReceipt: (pressId, body) =>
+      req(`/api/press/runs/${pressId}/receipt`, { method: "POST", body: JSON.stringify(body) }),
+    pressGate: (lotId) => req(`/api/press/gate/${lotId}`),
+    dryBoard: () => req("/api/dry/board"),
+    dryRecords: (lotId) =>
+      req("/api/dry/records" + (lotId ? `?lot_id=${encodeURIComponent(lotId)}` : "")),
+    dryFormal: (body) => req("/api/dry/formal", { method: "POST", body: JSON.stringify(body) }),
+    dryVacuum: (body) => req("/api/dry/vacuum", { method: "POST", body: JSON.stringify(body) }),
+    pressOverview: () => req("/api/press/overview"),
+    pressLocks: () => req("/api/press/locks"),
+    pressLockAcquire: (body) =>
+      req("/api/press/locks/acquire", { method: "POST", body: JSON.stringify(body) }),
+    pressLockRelease: (body) =>
+      req("/api/press/locks/release", { method: "POST", body: JSON.stringify(body) }),
+    pressFixtureTannbark02: () =>
+      req("/api/press/fixture/tannbark-02", { method: "POST" }),
     stubsPh: () => req("/api/stubs/ph"),
     stubsTemp: (vatCode) =>
       req("/api/stubs/bath-temp" + (vatCode ? `?vat_code=${encodeURIComponent(vatCode)}` : "")),
